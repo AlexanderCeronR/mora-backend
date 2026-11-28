@@ -1,8 +1,10 @@
 package mora.service;
 
 import mora.dto.request.PagoRequest;
+import mora.entity.Mesa;
 import mora.entity.Pago;
 import mora.entity.Pedido;
+import mora.repository.MesaRepository;
 import mora.repository.PagoRepository;
 import mora.repository.PedidoRepository;
 import org.springframework.stereotype.Service;
@@ -17,11 +19,14 @@ public class PagoService {
 
     private final PagoRepository pagoRepository;
     private final PedidoRepository pedidoRepository;
+    private final MesaRepository mesaRepository;
 
     public PagoService(PagoRepository pagoRepository,
-                       PedidoRepository pedidoRepository) {
+                       PedidoRepository pedidoRepository,
+                       MesaRepository mesaRepository) {
         this.pagoRepository = pagoRepository;
         this.pedidoRepository = pedidoRepository;
+        this.mesaRepository = mesaRepository;
     }
 
     @Transactional(readOnly = true)
@@ -68,7 +73,6 @@ public class PagoService {
                             "Ya existe un pago para este pedido");
                 });
 
-        // Genera número de factura único
         String numeroFactura = generarNumeroFactura();
 
         Pago pago = Pago.builder()
@@ -80,6 +84,21 @@ public class PagoService {
 
         pedido.setEstado(Pedido.Estado.PAGADO);
         pedidoRepository.save(pedido);
+
+        // Libera la mesa solo si no quedan pedidos sin pagar en ella
+        Mesa mesa = pedido.getMesa();
+        if (mesa != null) {
+            boolean hayPendientes = pedidoRepository
+                    .findByMesaId(mesa.getId())
+                    .stream()
+                    .anyMatch(p -> !p.getId().equals(pedido.getId())
+                            && p.getEstado() != Pedido.Estado.PAGADO);
+
+            if (!hayPendientes) {
+                mesa.setEstado(Mesa.Estado.LIBRE);
+                mesaRepository.save(mesa);
+            }
+        }
 
         return pagoRepository.save(pago);
     }
