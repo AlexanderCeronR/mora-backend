@@ -24,16 +24,19 @@ public class PublicoController {
     private final ProductoRepository productoRepository;
     private final PedidoRepository pedidoRepository;
     private final MesaRepository mesaRepository;
+    private final CalificacionRepository calificacionRepository;
     private final AsignacionService asignacionService;
 
     public PublicoController(
             ProductoRepository productoRepository,
             PedidoRepository pedidoRepository,
             MesaRepository mesaRepository,
+            CalificacionRepository calificacionRepository,
             AsignacionService asignacionService) {
         this.productoRepository = productoRepository;
         this.pedidoRepository = pedidoRepository;
         this.mesaRepository = mesaRepository;
+        this.calificacionRepository = calificacionRepository;
         this.asignacionService = asignacionService;
     }
 
@@ -68,6 +71,11 @@ public class PublicoController {
                 .orElseThrow(() -> new RuntimeException(
                         "Mesa no encontrada"));
 
+        if (detalles == null || detalles.isEmpty()) {
+            throw new RuntimeException(
+                    "El pedido debe tener al menos un producto");
+        }
+
         Pedido pedido = Pedido.builder()
                 .mesa(mesa)
                 .mesero(null)
@@ -77,6 +85,11 @@ public class PublicoController {
         BigDecimal total = BigDecimal.ZERO;
 
         for (DetallePedidoRequest req : detalles) {
+            if (req.getCantidad() == null || req.getCantidad() < 1) {
+                throw new RuntimeException(
+                        "La cantidad debe ser al menos 1");
+            }
+
             Producto producto = productoRepository
                     .findById(req.getProductoId())
                     .orElseThrow(() -> new RuntimeException(
@@ -105,11 +118,9 @@ public class PublicoController {
 
         pedido.setTotal(total);
 
-        // Intenta asignación automática
         Optional<Usuario> meseroAsignado =
                 asignacionService.asignarMeseroAutomatico(pedido);
 
-        // Cambia la mesa a OCUPADA
         mesa.setEstado(Mesa.Estado.OCUPADA);
         mesaRepository.save(mesa);
 
@@ -153,6 +164,8 @@ public class PublicoController {
                 ? pedido.getMesero().getNombre()
                 : "Pendiente de asignación");
         resp.put("total", pedido.getTotal());
+        resp.put("calificado", calificacionRepository
+                .findByPedidoId(pedido.getId()).isPresent());
         resp.put("detalles", pedido.getDetalles().stream()
                 .map(d -> {
                     Map<String, Object> det = new HashMap<>();
@@ -162,6 +175,50 @@ public class PublicoController {
                     return det;
                 }).toList());
 
+        return ResponseEntity.ok(resp);
+    }
+
+    @PostMapping("/pedido/{token}/calificacion")
+    @Transactional
+    public ResponseEntity<Map<String, Object>> calificar(
+            @PathVariable String token,
+            @RequestBody Map<String, Object> body) {
+
+        Pedido pedido = pedidoRepository.findByTokenCliente(token)
+                .orElseThrow(() -> new RuntimeException(
+                        "Pedido no encontrado"));
+
+        if (pedido.getEstado() != Pedido.Estado.PAGADO) {
+            throw new RuntimeException(
+                    "Solo se puede calificar un pedido completado");
+        }
+        if (calificacionRepository.findByPedidoId(pedido.getId())
+                .isPresent()) {
+            throw new RuntimeException("Este pedido ya fue calificado");
+        }
+
+        Object p = body.get("puntuacion");
+        int puntuacion = (p instanceof Number)
+                ? ((Number) p).intValue() : 0;
+        if (puntuacion < 1 || puntuacion > 5) {
+            throw new RuntimeException("La puntuación debe ser de 1 a 5");
+        }
+
+        String comentario = body.get("comentario") != null
+                ? body.get("comentario").toString().trim() : null;
+        if (comentario != null && comentario.length() > 500) {
+            comentario = comentario.substring(0, 500);
+        }
+
+        calificacionRepository.save(Calificacion.builder()
+                .pedido(pedido)
+                .puntuacion(puntuacion)
+                .comentario(comentario == null || comentario.isEmpty()
+                        ? null : comentario)
+                .build());
+
+        Map<String, Object> resp = new HashMap<>();
+        resp.put("mensaje", "¡Gracias por tu opinión!");
         return ResponseEntity.ok(resp);
     }
 }
