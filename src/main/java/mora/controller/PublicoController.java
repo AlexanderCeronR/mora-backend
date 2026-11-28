@@ -215,6 +215,9 @@ public class PublicoController {
                 .puntuacion(puntuacion)
                 .comentario(comentario == null || comentario.isEmpty()
                         ? null : comentario)
+                .estadoGestion(puntuacion <= 3
+                        ? Calificacion.EstadoGestion.PENDIENTE
+                        : Calificacion.EstadoGestion.NO_APLICA)
                 .build());
 
         Map<String, Object> resp = new HashMap<>();
