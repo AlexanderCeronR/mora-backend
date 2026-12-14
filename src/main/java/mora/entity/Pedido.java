@@ -71,7 +71,7 @@ public class Pedido {
     }
 
     public enum Estado {
-        PENDIENTE, EN_PREPARACION, LISTO, ENTREGADO, PAGADO
+        PENDIENTE, EN_PREPARACION, LISTO, ENTREGADO, PAGADO, CANCELADO
     }
 
     public enum EstadoAsignacion {

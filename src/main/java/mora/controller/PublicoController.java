@@ -25,6 +25,7 @@ public class PublicoController {
     private final PedidoRepository pedidoRepository;
     private final MesaRepository mesaRepository;
     private final CalificacionRepository calificacionRepository;
+    private final LlamadoRepository llamadoRepository;
     private final AsignacionService asignacionService;
 
     public PublicoController(
@@ -32,11 +33,13 @@ public class PublicoController {
             PedidoRepository pedidoRepository,
             MesaRepository mesaRepository,
             CalificacionRepository calificacionRepository,
+            LlamadoRepository llamadoRepository,
             AsignacionService asignacionService) {
         this.productoRepository = productoRepository;
         this.pedidoRepository = pedidoRepository;
         this.mesaRepository = mesaRepository;
         this.calificacionRepository = calificacionRepository;
+        this.llamadoRepository = llamadoRepository;
         this.asignacionService = asignacionService;
     }
 
@@ -166,6 +169,13 @@ public class PublicoController {
         resp.put("total", pedido.getTotal());
         resp.put("calificado", calificacionRepository
                 .findByPedidoId(pedido.getId()).isPresent());
+        resp.put("llamadoPendiente", llamadoRepository
+                .findFirstByPedidoIdAndEstadoOrderByCreadoEnDesc(
+                        pedido.getId(), Llamado.Estado.PENDIENTE)
+                .isPresent());
+        resp.put("puedeLlamar",
+                pedido.getEstado() != Pedido.Estado.PAGADO
+                        && pedido.getEstado() != Pedido.Estado.CANCELADO);
         resp.put("detalles", pedido.getDetalles().stream()
                 .map(d -> {
                     Map<String, Object> det = new HashMap<>();
@@ -175,6 +185,51 @@ public class PublicoController {
                     return det;
                 }).toList());
 
+        return ResponseEntity.ok(resp);
+    }
+
+    @PostMapping("/pedido/{token}/llamar-mesero")
+    @Transactional
+    public ResponseEntity<Map<String, Object>> llamarMesero(
+            @PathVariable String token,
+            @RequestBody(required = false) Map<String, Object> body) {
+
+        Pedido pedido = pedidoRepository.findByTokenCliente(token)
+                .orElseThrow(() -> new RuntimeException(
+                        "Pedido no encontrado"));
+
+        if (pedido.getEstado() == Pedido.Estado.PAGADO
+                || pedido.getEstado() == Pedido.Estado.CANCELADO) {
+            throw new RuntimeException(
+                    "Este pedido ya no admite llamados");
+        }
+        if (llamadoRepository
+                .findFirstByPedidoIdAndEstadoOrderByCreadoEnDesc(
+                        pedido.getId(), Llamado.Estado.PENDIENTE)
+                .isPresent()) {
+            throw new RuntimeException(
+                    "Ya avisaste al mesero, enseguida te atienden");
+        }
+
+        Llamado.Motivo motivo = Llamado.Motivo.ASISTENCIA;
+        if (body != null && body.get("motivo") != null) {
+            try {
+                motivo = Llamado.Motivo.valueOf(
+                        body.get("motivo").toString());
+            } catch (IllegalArgumentException ignorado) {
+                // motivo inválido: se queda en ASISTENCIA
+            }
+        }
+
+        Llamado llamado = new Llamado();
+        llamado.setPedido(pedido);
+        llamado.setMotivo(motivo);
+        llamadoRepository.save(llamado);
+
+        Map<String, Object> resp = new HashMap<>();
+        resp.put("mensaje", pedido.getMesero() != null
+                ? "Avisamos a " + pedido.getMesero().getNombre()
+                : "Avisamos al equipo, enseguida te atienden");
         return ResponseEntity.ok(resp);
     }
 
