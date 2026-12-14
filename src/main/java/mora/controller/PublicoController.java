@@ -25,6 +25,7 @@ public class PublicoController {
     private final PedidoRepository pedidoRepository;
     private final MesaRepository mesaRepository;
     private final CalificacionRepository calificacionRepository;
+    private final CalificacionOmitidaRepository omitidaRepository;
     private final LlamadoRepository llamadoRepository;
     private final AsignacionService asignacionService;
 
@@ -33,6 +34,7 @@ public class PublicoController {
             PedidoRepository pedidoRepository,
             MesaRepository mesaRepository,
             CalificacionRepository calificacionRepository,
+            CalificacionOmitidaRepository omitidaRepository,
             LlamadoRepository llamadoRepository,
             AsignacionService asignacionService) {
         this.productoRepository = productoRepository;
@@ -169,6 +171,8 @@ public class PublicoController {
         resp.put("total", pedido.getTotal());
         resp.put("calificado", calificacionRepository
                 .findByPedidoId(pedido.getId()).isPresent());
+        resp.put("calificacionOmitida", omitidaRepository
+                .findByPedidoId(pedido.getId()).isPresent());
         resp.put("llamadoPendiente", llamadoRepository
                 .findFirstByPedidoIdAndEstadoOrderByCreadoEnDesc(
                         pedido.getId(), Llamado.Estado.PENDIENTE)
@@ -264,7 +268,8 @@ public class PublicoController {
         if (comentario != null && comentario.length() > 500) {
             comentario = comentario.substring(0, 500);
         }
-
+        omitidaRepository.findByPedidoId(pedido.getId())
+                .ifPresent(omitidaRepository::delete);
         calificacionRepository.save(Calificacion.builder()
                 .pedido(pedido)
                 .puntuacion(puntuacion)
@@ -277,6 +282,35 @@ public class PublicoController {
 
         Map<String, Object> resp = new HashMap<>();
         resp.put("mensaje", "¡Gracias por tu opinión!");
+        return ResponseEntity.ok(resp);
+    }
+    @PostMapping("/pedido/{token}/calificacion/omitir")
+    @Transactional
+    public ResponseEntity<Map<String, Object>> omitirCalificacion(
+            @PathVariable String token) {
+
+        Pedido pedido = pedidoRepository.findByTokenCliente(token)
+                .orElseThrow(() -> new RuntimeException(
+                        "Pedido no encontrado"));
+
+        if (pedido.getEstado() != Pedido.Estado.PAGADO) {
+            throw new RuntimeException(
+                    "Solo se puede omitir en un pedido completado");
+        }
+
+        boolean yaCalificado = calificacionRepository
+                .findByPedidoId(pedido.getId()).isPresent();
+        boolean yaOmitido = omitidaRepository
+                .findByPedidoId(pedido.getId()).isPresent();
+
+        if (!yaCalificado && !yaOmitido) {
+            CalificacionOmitida omitida = new CalificacionOmitida();
+            omitida.setPedido(pedido);
+            omitidaRepository.save(omitida);
+        }
+
+        Map<String, Object> resp = new HashMap<>();
+        resp.put("mensaje", "Listo, gracias por tu visita");
         return ResponseEntity.ok(resp);
     }
 }
