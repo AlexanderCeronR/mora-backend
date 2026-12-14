@@ -41,6 +41,7 @@ public class PublicoController {
         this.pedidoRepository = pedidoRepository;
         this.mesaRepository = mesaRepository;
         this.calificacionRepository = calificacionRepository;
+        this.omitidaRepository = omitidaRepository;
         this.llamadoRepository = llamadoRepository;
         this.asignacionService = asignacionService;
     }
